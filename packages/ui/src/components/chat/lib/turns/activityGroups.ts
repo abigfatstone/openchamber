@@ -130,10 +130,10 @@ export const segmentActivity = (messages: readonly ChatMessageEntry[], showReaso
         }
     }
     releaseThoughts();
-    return mergeNeighbours(absorbLookups(mergeNeighbours(runs), live)).map(({ phase, items }, index, all) => ({
+    return mergeNeighbours(absorbLookups(mergeNeighbours(runs), live)).map(({ phase, items }) => ({
         key: `group:${items[0].part.id}`,
         phase,
-        grouped: phase !== null && ((live && index === all.length - 1) || items.filter(({ part }) => isActivityRowDrawn(part, false)).length > 1),
+        grouped: phase !== null && items.filter(({ part }) => isActivityRowDrawn(part, false)).length > 1,
         parts: items.map(({ part }) => part),
         messageIds: [...new Set(items.map(({ messageId }) => messageId))],
     }));

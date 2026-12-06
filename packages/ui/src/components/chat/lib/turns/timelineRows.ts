@@ -1,5 +1,5 @@
 import { isHiddenUserMessage } from '../../message/hiddenUserMessage';
-import { isActivityRowDrawn, segmentActivity, visibleMessageParts, type ActivitySegment } from './activityGroups';
+import { segmentActivity, visibleMessageParts, type ActivitySegment } from './activityGroups';
 import { answerChunkCuts } from './answerChunks';
 import { getLiveFinalMessage, getShownPages, hasLiveActivity } from './liveActivity';
 import type { TimelineEntry } from './timelineEntries';
@@ -82,12 +82,6 @@ const messageCuts = (message: ChatMessageEntry, showReasoningTraces: boolean): T
 
 const sliceKey = (cut: TextCut) => `${cut.partId}:${cut.offset}`;
 
-const LIVE_GROUP_ROWS = 7;
-
-const liveGroupPartIds = (segment: ActivitySegment, doneMessageIds: ReadonlySet<string>): ReadonlySet<string> => (
-    new Set(segment.parts.filter((part) => isActivityRowDrawn(part, doneMessageIds.has(part.messageID))).slice(-LIVE_GROUP_ROWS).map((part) => part.id))
-);
-
 export const AFTER_LAST_PART: TextCut = { partId: 'after-last-part', offset: 0 };
 
 type Piece = { from?: TextCut; to?: TextCut; segment: ActivitySegment | undefined; partIds: string[] };
@@ -125,8 +119,6 @@ const groupedRows = (entry: TurnEntry, options: TimelineRowsOptions, fields: Tur
     const live = entry.isLastTurn && options.working === true && !getLiveFinalMessage(assistantMessages);
     const segments = segmentActivity(assistantMessages, options.showReasoningTraces, live);
     const segmentByPart = new Map(segments.flatMap((segment) => segment.parts.map((part) => [part.id, segment] as const)));
-    const lastSegment = segments.at(-1);
-    const livePartIds = live && lastSegment ? liveGroupPartIds(lastSegment, new Set(assistantMessages.filter(isMessageCompleted).map((message) => message.info.id))) : new Set<string>();
     const started = new Set<string>();
     const rows: TimelineRow[] = [];
     const { turnId } = entry.turn;
@@ -143,20 +135,17 @@ const groupedRows = (entry: TurnEntry, options: TimelineRowsOptions, fields: Tur
                 started.add(segment.key);
                 rows.push({ kind: 'turn-group', ...fields, key: segment.key, parts: segment.parts, messageIds: segment.messageIds, open });
             }
-            const running = live && segment !== undefined && segment === lastSegment && piece.partIds.some((id) => livePartIds.has(id));
-            const firstLive = running && !open ? piece.partIds.findIndex((id) => livePartIds.has(id)) : 0;
             const endsTurn = isLast && index === pieces.length - 1 && (live || message.info.role !== 'assistant' || message.info.error !== undefined || message.info.finish === 'stop');
-            if (!open && !running && !endsTurn) return;
+            if (!open && !endsTurn) return;
             const row: Extract<TimelineRow, { kind: 'turn-message' }> = {
                 kind: 'turn-message',
                 ...fields,
-                depth: segment?.grouped && (open || running) ? 1 : 0,
+                depth: segment?.grouped && open ? 1 : 0,
                 key: `step:${messageId}`,
                 messageId,
                 slice: null,
             };
-            const shownFrom = firstLive > 0 ? { partId: piece.partIds[firstLive], offset: 0 } : piece.from;
-            emitted.push(open || running ? { row, piece: { from: shownFrom, to: piece.to }, keyFrom: piece.from } : { row, piece: { from: AFTER_LAST_PART }, keyFrom: AFTER_LAST_PART });
+            emitted.push(open ? { row, piece: { from: piece.from, to: piece.to }, keyFrom: piece.from } : { row, piece: { from: AFTER_LAST_PART }, keyFrom: AFTER_LAST_PART });
             partIdsByRow.set(row, piece.partIds);
             rows.push(row);
         });
